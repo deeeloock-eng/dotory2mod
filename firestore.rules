@@ -1,0 +1,45 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owns(uid) { return signedIn() && request.auth.uid == uid; }
+    function publicIsland(uid) {
+      return exists(/databases/$(database)/documents/profiles/$(uid))
+        && get(/databases/$(database)/documents/profiles/$(uid)).data.islandVisibility == 'public';
+    }
+
+    match /profiles/{uid} {
+      allow read: if owns(uid) || (signedIn() && resource.data.islandVisibility == 'public');
+      allow create: if owns(uid)
+        && request.resource.data.keys().hasOnly(['nickname','gender','islandVisibility','updatedAt'])
+        && request.resource.data.nickname is string
+        && request.resource.data.nickname.size() >= 1
+        && request.resource.data.nickname.size() <= 12
+        && request.resource.data.gender in ['male','female']
+        && request.resource.data.islandVisibility in ['public','private'];
+      allow update: if owns(uid)
+        && request.resource.data.keys().hasOnly(['nickname','gender','islandVisibility','updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nickname','gender','islandVisibility','updatedAt'])
+        && request.resource.data.nickname is string
+        && request.resource.data.nickname.size() >= 1
+        && request.resource.data.nickname.size() <= 12
+        && request.resource.data.gender in ['male','female']
+        && request.resource.data.islandVisibility in ['public','private'];
+      allow delete: if false;
+    }
+
+    match /saves/{uid} {
+      allow read: if owns(uid) || (signedIn() && publicIsland(uid));
+      allow create, update: if owns(uid)
+        && request.resource.data.keys().hasOnly(['version','state','player','sim','savedAt'])
+        && request.resource.data.version == 1
+        && request.resource.data.state is map
+        && request.resource.data.player is map
+        && request.resource.data.savedAt is int
+        && request.resource.data.size() < 900000;
+      allow delete: if false;
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
